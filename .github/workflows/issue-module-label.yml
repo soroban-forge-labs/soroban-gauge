@@ -1,5 +1,7 @@
 # Turns the "Module" dropdown on the issue forms into the matching module:*
-# label. The PR-side equivalent is labeler.yml.
+# label. PRs are not auto-labelled: GitHub blocks pull_request_target on new
+# public repositories by default, and PR titles already carry the module
+# prefix (CONTRIBUTING.md).
 name: issue module label
 
 on:
