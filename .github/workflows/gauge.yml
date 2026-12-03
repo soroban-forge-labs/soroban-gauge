@@ -57,7 +57,7 @@ jobs:
           cat diff.md >> "$GITHUB_STEP_SUMMARY"
           cat diff.md
           exit $code
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: gauge-reports
           path: "*.json"
