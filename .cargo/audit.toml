@@ -1,0 +1,19 @@
+# cargo audit configuration (read by .github/workflows/security.yml).
+#
+# Both advisories below are in crypto crates that soroban-env-host pins
+# (k256/p256 -> elliptic-curve -> crypto-bigint 0.5, and ed25519-dalek ->
+# curve25519-dalek 4). The patched versions are semver-incompatible, so they
+# can only be picked up when soroban-sdk/soroban-env-host upgrade. Every
+# Soroban project on soroban-sdk 29 has the same two entries.
+#
+# Why they do not matter here: soroban-gauge only runs contracts in a local
+# sandbox to count resources. It never holds secret keys, so timing side
+# channels have nothing to leak, and the AVX-512 scalar-multiplication bug can
+# at worst skew a measurement, not authorise anything.
+#
+# Remove each entry when `cargo tree -i <crate>` shows the patched version.
+[advisories]
+ignore = [
+  "RUSTSEC-2026-0387", # crypto-bigint 0.5.5: timing variability (fixed in >=0.7.6)
+  "RUSTSEC-2026-0620", # curve25519-dalek 4.1.3: AVX-512 scalar mul bug (fixed in >=5.1.0)
+]
