@@ -130,6 +130,10 @@ the fee uses the mainnet fee snapshot built into soroban-sdk. Read
 [docs/accuracy.md](docs/accuracy.md) before using the fee column for anything
 other than comparison.
 
+How it differs from simulating against the network or calling
+`env.cost_estimate()` in your own tests: [docs/comparison.md](docs/comparison.md).
+Common questions: [docs/faq.md](docs/faq.md).
+
 ## Architecture
 
 ```

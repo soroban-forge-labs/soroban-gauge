@@ -8,6 +8,22 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+if ! command -v stellar >/dev/null 2>&1; then
+  cat >&2 <<'MSG'
+error: stellar-cli is not installed (the `stellar` command was not found).
+
+soroban-sdk only builds contracts through `stellar contract build`, so this
+script needs stellar-cli v25.2 or newer. Install it with one of:
+
+  brew install stellar-cli                      # macOS / Linux with Homebrew
+  cargo install --locked stellar-cli            # any platform with Rust
+  https://developers.stellar.org/docs/tools/cli/install-cli
+
+You do not need it to run the tests: they use the committed fixtures/*.wasm.
+MSG
+  exit 1
+fi
+
 for dir in examples/*/; do
   name=$(basename "$dir")
   echo "building examples/$name"

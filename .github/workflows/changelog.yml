@@ -1,0 +1,32 @@
+# Reminds (never fails) when a PR changes the tool's code without a
+# CHANGELOG.md entry. Docs-only and CI-only PRs don't need one.
+name: changelog
+
+on:
+  pull_request:
+    paths: ["crates/**", "src/**"]
+
+permissions:
+  contents: read
+
+jobs:
+  reminder:
+    name: CHANGELOG.md updated?
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Look for a CHANGELOG.md change
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if git diff --name-only "$BASE_SHA" "$HEAD_SHA" | grep -qx CHANGELOG.md; then
+            echo "CHANGELOG.md is updated."
+          else
+            msg="This PR changes crates/ or src/ but not CHANGELOG.md. If the change is user-facing, add an entry under [Unreleased]."
+            echo "::warning file=CHANGELOG.md::$msg"
+            echo "$msg" >> "$GITHUB_STEP_SUMMARY"
+          fi

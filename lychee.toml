@@ -1,0 +1,12 @@
+# Link checker configuration for .github/workflows/links.yml (lychee).
+
+# GitHub and crates.io rate-limit anonymous checks; a 429 is not a broken link.
+accept = ["200", "206", "429"]
+max_retries = 3
+timeout = 20
+
+exclude = [
+  # Pages that need a signed-in browser.
+  "^https://github.com/.*/security/advisories/new",
+  "^https://codespaces.new/",
+]

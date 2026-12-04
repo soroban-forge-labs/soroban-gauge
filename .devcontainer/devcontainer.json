@@ -1,7 +1,12 @@
+// Dev container / Codespaces setup. Besides building and testing the
+// workspace, it installs what scripts/build-fixtures.sh needs to rebuild
+// fixtures/*.wasm from examples/: the wasm32v1-none target and stellar-cli
+// (soroban-sdk only builds contracts through `stellar contract build`).
+// Installing stellar-cli from source takes several minutes on first create.
 {
   "name": "soroban-gauge",
   "image": "mcr.microsoft.com/devcontainers/rust:1-bookworm",
-  "postCreateCommand": "cargo build --workspace && cargo test --workspace",
+  "postCreateCommand": "rustup target add wasm32v1-none && cargo install --locked stellar-cli && cargo build --workspace && cargo test --workspace",
   "customizations": {
     "vscode": {
       "extensions": ["rust-lang.rust-analyzer", "tamasfe.even-better-toml"]

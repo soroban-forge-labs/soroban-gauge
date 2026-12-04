@@ -1,0 +1,51 @@
+# Lints the repository's own automation: GitHub workflows (actionlint), shell
+# scripts (shellcheck), and that ISSUES.md matches scripts/issues.py. None of
+# these builds or runs the Rust code.
+name: lint
+
+on:
+  pull_request:
+    paths: [".github/**", "scripts/**", "ISSUES.md"]
+  push:
+    branches: [main]
+    paths: [".github/**", "scripts/**", "ISSUES.md"]
+
+permissions:
+  contents: read
+
+jobs:
+  actionlint:
+    name: actionlint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: actionlint
+        run: docker run --rm -v "$PWD:/repo" --workdir /repo rhysd/actionlint:1.7.12 -color
+
+  shellcheck:
+    name: shellcheck
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: shellcheck
+        # shellcheck is preinstalled on GitHub's Ubuntu runners.
+        run: shellcheck scripts/*.sh .github/scripts/*.sh
+
+  issues-md:
+    name: ISSUES.md is generated
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Compare with scripts/issues.py
+        # -B: do not write __pycache__ (the malware guard rejects .pyc files).
+        run: |
+          if ! (cd scripts && python3 -B issues.py md) | diff -u ISSUES.md -; then
+            echo "::error file=ISSUES.md::ISSUES.md is out of date. Edit scripts/issues.py or scripts/issues_round2.py, then run: (cd scripts && python3 -B issues.py md) > ISSUES.md"
+            exit 1
+          fi

@@ -1,0 +1,31 @@
+# Checks links in the docs on PRs that touch Markdown, and weekly so links to
+# external sites that disappear are noticed. ISSUES.md is skipped: its ~165
+# links all point at this repository's own issues.
+name: links
+
+on:
+  pull_request:
+    paths: ["**/*.md", "lychee.toml"]
+  schedule:
+    - cron: "0 5 * * 1" # Mondays 05:00 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  lychee:
+    name: check links
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: lycheeverse/lychee-action@v2
+        with:
+          args: >-
+            --config lychee.toml
+            --no-progress
+            README.md CONTRIBUTING.md SECURITY.md CHANGELOG.md
+            'docs/**/*.md' 'crates/*/README.md'
+          fail: true

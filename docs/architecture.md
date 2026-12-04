@@ -1,11 +1,17 @@
 # Architecture
 
+![soroban-gauge architecture: gauge.toml and the wasm flow through core, spec and runner into a JSON report, rendered by report and compared by diff](assets/architecture.svg)
+
+<details><summary>Text version</summary>
+
 ```
 gauge.toml ──▶ core ──▶ spec ──▶ runner ──▶ Report (JSON) ──▶ report ──▶ table / markdown
   + wasm      config    args     in-process      │
                         from     host, metered   └──────────▶ diff ──▶ verdict + exit code
                         the wasm
 ```
+
+</details>
 
 ## The flow of one `soroban-gauge run`
 
