@@ -148,6 +148,76 @@ fn diff_fails_on_regression_and_passes_on_identical() {
     assert!(lenient.status.success());
 }
 
+/// Runs INCREMENT into `base.json`, then writes `head.json` from it after
+/// `edit`. Returns both paths.
+fn base_and_head(dir: &Path, edit: impl FnOnce(&mut serde_json::Value)) -> (PathBuf, PathBuf) {
+    let cfg = write_config(dir, INCREMENT);
+    let base = dir.join("base.json");
+    assert!(bin()
+        .args(["run", "-c"])
+        .arg(&cfg)
+        .arg("-o")
+        .arg(&base)
+        .output()
+        .unwrap()
+        .status
+        .success());
+    let mut v: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&base).unwrap()).unwrap();
+    edit(&mut v);
+    let head = dir.join("head.json");
+    std::fs::write(&head, v.to_string()).unwrap();
+    (base, head)
+}
+
+#[test]
+fn only_regressions_hides_rows_within_budget() {
+    let dir = tempfile::tempdir().unwrap();
+    let (base, head) = base_and_head(dir.path(), |v| {
+        let r = &mut v["scenarios"][0]["resources"];
+        r["instructions"] = (r["instructions"].as_i64().unwrap() * 2).into();
+        r["mem_bytes"] = (r["mem_bytes"].as_i64().unwrap() + 1).into();
+    });
+    let diff = |extra: &[&str]| {
+        let o = bin()
+            .arg("diff")
+            .arg(&base)
+            .arg(&head)
+            .args(extra)
+            .output()
+            .unwrap();
+        assert_eq!(o.status.code(), Some(1));
+        String::from_utf8(o.stdout).unwrap()
+    };
+    let all = diff(&[]);
+    assert!(all.contains("mem_bytes"), "{all}");
+    let only = diff(&["--only-regressions"]);
+    assert!(only.contains("instructions"), "{only}");
+    assert!(!only.contains("mem_bytes"), "{only}");
+    assert!(only.ends_with("1 metric(s) over budget.\n"), "{only}");
+}
+
+#[test]
+fn removed_scenario_fails_only_with_fail_on_removed() {
+    let dir = tempfile::tempdir().unwrap();
+    let (base, head) = base_and_head(dir.path(), |v| {
+        v["scenarios"][0]["name"] = "renamed".into();
+    });
+    let lenient = bin().arg("diff").arg(&base).arg(&head).output().unwrap();
+    assert!(lenient.status.success());
+
+    let strict = bin()
+        .arg("diff")
+        .arg(&base)
+        .arg(&head)
+        .arg("--fail-on-removed")
+        .output()
+        .unwrap();
+    assert_eq!(strict.status.code(), Some(1));
+    let out = String::from_utf8_lossy(&strict.stdout);
+    assert!(out.contains("scenario removed: increment"), "{out}");
+}
+
 #[test]
 fn list_shows_signatures() {
     let o = bin().arg("list").arg(fixture()).output().unwrap();

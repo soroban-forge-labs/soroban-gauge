@@ -49,10 +49,48 @@ pub struct Diff {
     pub warnings: Vec<String>,
 }
 
+/// Totals for a [`Diff`], written as `summary` in JSON output.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+pub struct Counts {
+    /// Over-budget metrics plus scenarios that started failing, the same
+    /// number as [`Diff::regressions`].
+    pub regressions: usize,
+    /// Metrics that went down.
+    pub improvements: usize,
+    /// Metrics that went up but stayed within budget.
+    pub within_budget: usize,
+    /// Scenarios only in the new report.
+    pub added: usize,
+    /// Scenarios only in the baseline.
+    pub removed: usize,
+}
+
 impl Diff {
     /// Over-budget metrics plus scenarios that started failing.
     pub fn regressions(&self) -> usize {
         self.changes.iter().filter(|c| c.over_budget).count() + self.now_failing.len()
+    }
+
+    /// What fails `diff`: [`Diff::regressions`], plus scenarios removed from
+    /// the baseline when `fail_on_removed` is set.
+    pub fn failures(&self, fail_on_removed: bool) -> usize {
+        let removed = if fail_on_removed {
+            self.removed.len()
+        } else {
+            0
+        };
+        self.regressions() + removed
+    }
+
+    pub fn counts(&self) -> Counts {
+        let count = |f: fn(&Change) -> bool| self.changes.iter().filter(|c| f(c)).count();
+        Counts {
+            regressions: self.regressions(),
+            improvements: count(|c| c.head < c.base),
+            within_budget: count(|c| c.head > c.base && !c.over_budget),
+            added: self.added.len(),
+            removed: self.removed.len(),
+        }
     }
 }
 
@@ -138,7 +176,6 @@ fn verdict(c: &Change) -> &'static str {
     }
 }
 
-/// Renders `diff` in `format`.
 /// The one-line verdict `render` ends with, e.g. `2 metric(s) over budget.`
 /// Printed on its own by `diff --quiet`.
 pub fn summary(diff: &Diff) -> String {
@@ -153,15 +190,56 @@ pub fn summary(diff: &Diff) -> String {
     }
 }
 
+/// Options for [`render_with`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct RenderOptions {
+    /// List only over-budget metrics (`diff --only-regressions`). The summary
+    /// and the notes still cover the whole diff.
+    pub only_regressions: bool,
+}
+
+/// Renders `diff` in `format`.
 pub fn render(diff: &Diff, format: Format) -> String {
+    render_with(diff, format, RenderOptions::default())
+}
+
+/// JSON output: the diff plus its totals.
+#[derive(Serialize)]
+struct JsonDiff<'a> {
+    #[serde(flatten)]
+    diff: &'a Diff,
+    summary: Counts,
+}
+
+/// Renders `diff` in `format` with `options`.
+pub fn render_with(diff: &Diff, format: Format, options: RenderOptions) -> String {
+    let shown: Vec<&Change> = diff
+        .changes
+        .iter()
+        .filter(|c| c.over_budget || !options.only_regressions)
+        .collect();
     if format == Format::Json {
-        return serde_json::to_string_pretty(diff).expect("diff serialises") + "\n";
+        let filtered;
+        let listed = if options.only_regressions {
+            filtered = Diff {
+                changes: shown.into_iter().cloned().collect(),
+                ..diff.clone()
+            };
+            &filtered
+        } else {
+            diff
+        };
+        let out = JsonDiff {
+            diff: listed,
+            summary: diff.counts(),
+        };
+        return serde_json::to_string_pretty(&out).expect("diff serialises") + "\n";
     }
     let header = [
         "scenario", "metric", "base", "head", "change", "budget", "result",
     ];
     let mut t = Table::new(header.iter().map(|h| h.to_string()).collect());
-    for c in &diff.changes {
+    for c in &shown {
         t.push(vec![
             c.scenario.clone(),
             c.metric.clone(),
@@ -202,7 +280,7 @@ pub fn render(diff: &Diff, format: Format) -> String {
         Format::Markdown => {
             let mut out = String::from("### soroban-gauge diff\n\n");
             out.push_str(&format!("**{summary}**\n\n"));
-            if !diff.changes.is_empty() {
+            if !shown.is_empty() {
                 out.push_str(&t.render_markdown());
                 out.push('\n');
             }
@@ -213,7 +291,7 @@ pub fn render(diff: &Diff, format: Format) -> String {
         }
         _ => {
             let mut out = String::new();
-            if !diff.changes.is_empty() {
+            if !shown.is_empty() {
                 out.push_str(&t.render_plain());
                 out.push('\n');
             }
@@ -412,5 +490,136 @@ mod tests {
         let md = render(&d, Format::Markdown);
         assert!(md.contains("**1 metric(s) over budget.**"), "{md}");
         assert!(md.contains("| scenario | metric |"), "{md}");
+    }
+
+    fn budget(pct: f64) -> Budget {
+        Budget {
+            max_increase_pct: pct,
+            ..Default::default()
+        }
+    }
+
+    fn regressions_at(base: i64, head: i64) -> usize {
+        compare(
+            &report(&[("a", base, 10)]),
+            &report(&[("a", head, 10)]),
+            &budget(5.0),
+        )
+        .regressions()
+    }
+
+    #[test]
+    fn growth_exactly_at_budget_passes() {
+        // +5.00% against a 5% budget: the check is "more than", not "at least".
+        assert_eq!(regressions_at(1_000_000, 1_050_000), 0);
+    }
+
+    #[test]
+    fn growth_just_under_budget_passes() {
+        assert_eq!(regressions_at(1_000_000, 1_049_999), 0);
+    }
+
+    #[test]
+    fn growth_just_over_budget_fails() {
+        assert_eq!(regressions_at(1_000_000, 1_050_001), 1);
+    }
+
+    /// One change of each kind: `a` instructions over budget, `a` write
+    /// bytes within budget, `b` improved, `f` now failing, `gone` removed
+    /// and `new` added.
+    fn mixed() -> Diff {
+        let base = report(&[
+            ("a", 1000, 100),
+            ("b", 1000, 10),
+            ("f", 1, 1),
+            ("gone", 1, 1),
+        ]);
+        let head = failed(
+            report(&[("a", 2000, 104), ("b", 500, 10), ("f", 1, 1), ("new", 1, 1)]),
+            "f",
+        );
+        compare(&base, &head, &Budget::default())
+    }
+
+    #[test]
+    fn json_summary_counts_a_mixed_diff() {
+        let d = mixed();
+        let v: serde_json::Value = serde_json::from_str(&render(&d, Format::Json)).unwrap();
+        assert_eq!(
+            v["summary"],
+            serde_json::json!({
+                "regressions": 2,
+                "improvements": 1,
+                "within_budget": 1,
+                "added": 1,
+                "removed": 1,
+            })
+        );
+        // Additive: the lists are still there.
+        assert_eq!(v["changes"].as_array().unwrap().len(), 3);
+        assert_eq!(v["removed"], serde_json::json!(["gone"]));
+    }
+
+    #[test]
+    fn only_regressions_lists_over_budget_rows_only() {
+        let d = mixed();
+        let only = RenderOptions {
+            only_regressions: true,
+        };
+        let full = render(&d, Format::Table);
+        assert!(
+            full.contains("within budget") && full.contains("improved"),
+            "{full}"
+        );
+
+        let out = render_with(&d, Format::Table, only);
+        assert!(out.contains("over budget"), "{out}");
+        assert!(
+            !out.contains("within budget") && !out.contains("improved"),
+            "{out}"
+        );
+        // Summary and notes are unchanged.
+        assert!(out.contains("scenario removed: gone"), "{out}");
+        assert!(out.contains("now failing (regression): f: boom"), "{out}");
+        assert_eq!(out.lines().last(), full.lines().last());
+
+        let md = render_with(&d, Format::Markdown, only);
+        assert!(
+            !md.contains("within budget") && !md.contains("improved"),
+            "{md}"
+        );
+
+        let v: serde_json::Value =
+            serde_json::from_str(&render_with(&d, Format::Json, only)).unwrap();
+        assert_eq!(v["changes"].as_array().unwrap().len(), 1);
+        assert_eq!(v["summary"]["within_budget"], 1);
+    }
+
+    #[test]
+    fn only_regressions_without_any_drops_the_table() {
+        let d = compare(
+            &report(&[("a", 1000, 10)]),
+            &report(&[("a", 1040, 10)]),
+            &Budget::default(),
+        );
+        let out = render_with(
+            &d,
+            Format::Table,
+            RenderOptions {
+                only_regressions: true,
+            },
+        );
+        assert_eq!(out, "1 change(s), all within budget.\n");
+    }
+
+    #[test]
+    fn removed_scenarios_fail_only_when_asked() {
+        let d = compare(
+            &report(&[("a", 1, 1), ("gone", 1, 1)]),
+            &report(&[("a", 1, 1)]),
+            &Budget::default(),
+        );
+        assert_eq!(d.failures(false), 0);
+        assert_eq!(d.failures(true), 1);
     }
 }

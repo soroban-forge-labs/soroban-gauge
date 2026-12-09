@@ -32,6 +32,9 @@ Entries are generated from Conventional Commit titles with
 - `${VAR}` and `${VAR:-default}` in gauge.toml's wasm path and argument values, expanded after parsing (#14).
 - A missing contract wasm suggests `stellar contract build` (and `--wasm` for `run`) (#15).
 - JSON Schema for gauge.toml at `docs/gauge.schema.json`, for completion and validation in Taplo / Even Better TOML (#16).
+- `diff --only-regressions` lists only the over-budget metrics; the summary and notes are unchanged (#53).
+- `diff --fail-on-removed` exits 1 when a baseline scenario is missing from the new report (#57).
+- `diff -f json` has a `summary` object with `regressions`, `improvements`, `within_budget`, `added` and `removed` counts (#61).
 
 ### Fixed
 

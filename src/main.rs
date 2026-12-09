@@ -69,6 +69,12 @@ enum Command {
         /// Output format: table, markdown or json
         #[arg(short, long, default_value = "table")]
         format: Format,
+        /// List only over-budget metrics; the summary and notes are unchanged
+        #[arg(long)]
+        only_regressions: bool,
+        /// Also fail (exit 1) when a baseline scenario is missing from the new report
+        #[arg(long)]
+        fail_on_removed: bool,
     },
     /// Check gauge.toml against the contract spec without running anything
     Check {
@@ -224,6 +230,8 @@ fn run(cli: Cli) -> Result<()> {
             config,
             max_increase,
             format,
+            only_regressions,
+            fail_on_removed,
         } => {
             let mut budget = match config {
                 Some(c) => GaugeConfig::load(&c)?.budget,
@@ -241,9 +249,13 @@ fn run(cli: Cli) -> Result<()> {
             if cli.quiet {
                 println!("{}", soroban_gauge_diff::summary(&diff));
             } else {
-                print!("{}", soroban_gauge_diff::render(&diff, format));
+                let options = soroban_gauge_diff::RenderOptions { only_regressions };
+                print!(
+                    "{}",
+                    soroban_gauge_diff::render_with(&diff, format, options)
+                );
             }
-            match diff.regressions() {
+            match diff.failures(fail_on_removed) {
                 0 => Ok(()),
                 n => Err(GaugeError::BudgetExceeded(n)),
             }

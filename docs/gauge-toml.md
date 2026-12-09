@@ -102,6 +102,17 @@ Used by `soroban-gauge diff -c gauge.toml`.
 
 `--max-increase <pct>` on the command line overrides `max_increase_pct`.
 
+A metric fails only when it grows by more than its budget, so growth of
+exactly the budget passes: with `max_increase_pct = 5.0`, +5.00% is within
+budget and +5.01% is over.
+
+Two `diff` flags change what fails and what is shown:
+
+- `--fail-on-removed` also exits 1 when a baseline scenario is missing from
+  the new report. Without it a deleted scenario is only listed as removed.
+- `--only-regressions` lists only the over-budget metrics. The summary line
+  and the notes (new, removed and failing scenarios) still cover everything.
+
 ## `[[scenario]]`
 
 One entry per measured call. Each scenario runs in a fresh host, so scenarios
