@@ -1,0 +1,5 @@
+[default.extend-words]
+soroban = "soroban"
+Soroban = "Soroban"
+strkey = "strkey"
+strkeys = "strkeys"

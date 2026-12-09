@@ -34,6 +34,8 @@ Entries are generated from Conventional Commit titles with
 - JSON Schema for gauge.toml at `docs/gauge.schema.json`, for completion and validation in Taplo / Even Better TOML (#16).
 - `soroban-gauge list --json` returns the contract interface for tooling, and `--no-docs` hides function documentation in human-readable output (#23, #24).
 - Symbol argument errors now name the 32-character `a-zA-Z0-9_` rule and the first offending character (#30).
+- DX guides for token benchmarking, troubleshooting and soroban-forge
+  projects; GitLab CI and CircleCI budget examples; spelling checks in CI.
 
 ### Fixed
 
