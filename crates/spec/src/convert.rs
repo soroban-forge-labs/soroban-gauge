@@ -165,10 +165,25 @@ fn vec_val(items: Vec<ScVal>) -> Result<ScVal, String> {
 }
 
 fn symbol(s: &str) -> Result<ScVal, String> {
-    Ok(ScVal::Symbol(ScSymbol(
-        s.try_into()
-            .map_err(|_| format!("`{s}` is not a valid Symbol"))?,
-    )))
+    let char_count = s.chars().count();
+    if char_count > 32 {
+        return Err(format!(
+            "`{s}` is not a valid Symbol: too long ({char_count} characters); at most 32 characters from `a-zA-Z0-9_`"
+        ));
+    }
+    if let Some((position, ch)) = s
+        .chars()
+        .enumerate()
+        .find(|(_, ch)| !ch.is_ascii_alphanumeric() && *ch != '_')
+    {
+        return Err(format!(
+            "`{s}` is not a valid Symbol: character `{ch}` at position {} is not allowed; at most 32 characters from `a-zA-Z0-9_`",
+            position + 1
+        ));
+    }
+    Ok(ScVal::Symbol(ScSymbol(s.try_into().map_err(|_| {
+        format!("`{s}` is not a valid Symbol: at most 32 characters from `a-zA-Z0-9_`")
+    })?)))
 }
 
 /// Parses a map key written as a TOML table key (always a string).
@@ -519,6 +534,51 @@ mod tests {
         assert!(e.contains("no function `nope`"), "{e}");
     }
 
+    fn map_type(key: ScSpecTypeDef) -> ScSpecTypeDef {
+        use stellar_xdr::ScSpecTypeMap;
+        ScSpecTypeDef::Map(Box::new(ScSpecTypeMap {
+            key_type: Box::new(key),
+            value_type: Box::new(ScSpecTypeDef::I128),
+        }))
+    }
+
+    #[test]
+    fn map_u32_keys_convert_from_table_keys() {
+        let result = value(
+            &spec(),
+            &map_type(ScSpecTypeDef::U32),
+            &parse("{ 7 = \"100\" }"),
+            &mut Fake(vec![]),
+        )
+        .unwrap();
+        assert!(matches!(result, ScVal::Map(Some(_))));
+    }
+
+    #[test]
+    fn map_address_keys_accept_aliases() {
+        let mut resolver = Fake(vec![]);
+        let result = value(
+            &spec(),
+            &map_type(ScSpecTypeDef::Address),
+            &parse("{ \"@alice\" = \"100\" }"),
+            &mut resolver,
+        )
+        .unwrap();
+        assert!(matches!(result, ScVal::Map(Some(_))));
+    }
+
+    #[test]
+    fn map_symbol_keys_convert_from_table_keys() {
+        let result = value(
+            &spec(),
+            &map_type(ScSpecTypeDef::Symbol),
+            &parse("{ tokens = \"100\" }"),
+            &mut Fake(vec![]),
+        )
+        .unwrap();
+        assert!(matches!(result, ScVal::Map(Some(_))));
+    }
+
     #[test]
     fn reports_missing_and_out_of_range() {
         let e = spec()
@@ -537,6 +597,19 @@ mod tests {
             )
             .unwrap_err();
         assert!(e.contains("out of range"), "{e}");
+    }
+
+    #[test]
+    fn symbol_errors_explain_the_rule_and_offending_character() {
+        let too_long = "a".repeat(33);
+        let err = symbol(&too_long).unwrap_err();
+        assert!(err.contains("too long"), "{err}");
+        assert!(err.contains("32 characters"), "{err}");
+
+        let err = symbol("my-sym").unwrap_err();
+        assert!(err.contains("character `-`"), "{err}");
+        assert!(err.contains("position 3"), "{err}");
+        assert!(err.contains("a-zA-Z0-9_"), "{err}");
     }
 
     #[test]

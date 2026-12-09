@@ -2192,6 +2192,7 @@ name = "soroban-gauge-spec"
 version = "0.1.0"
 dependencies = [
  "hex",
+ "serde",
  "soroban-gauge-core",
  "soroban-spec",
  "stellar-xdr",

@@ -89,6 +89,12 @@ enum Command {
     List {
         /// Contract wasm
         wasm: PathBuf,
+        /// Print the contract interface as JSON
+        #[arg(long)]
+        json: bool,
+        /// Hide function documentation in human-readable output
+        #[arg(long)]
+        no_docs: bool,
     },
     /// Write a starter gauge.toml with one scenario per function
     Init {
@@ -308,15 +314,52 @@ fn run(cli: Cli) -> Result<()> {
                 ),
             })
         }
-        Command::List { wasm } => {
+        Command::List {
+            wasm,
+            json,
+            no_docs,
+        } => {
             let spec = ContractSpec::from_wasm(&read_wasm(&wasm, false)?)?;
+            if json {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&serde_json::json!({
+                        "constructor": spec.constructor(),
+                        "functions": spec.functions(),
+                    }))
+                    .expect("contract interface serializes")
+                );
+                return Ok(());
+            }
             if let Some(c) = spec.constructor() {
                 println!("constructor({})", params(&c));
+                if !no_docs {
+                    if let Some(line) = c
+                        .doc
+                        .lines()
+                        .next()
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                    {
+                        println!("  {line}");
+                    }
+                }
             }
             for f in spec.functions() {
                 match &f.returns {
                     Some(r) => println!("{}({}) -> {r}", f.name, params(&f)),
                     None => println!("{}({})", f.name, params(&f)),
+                }
+                if !no_docs {
+                    if let Some(line) = f
+                        .doc
+                        .lines()
+                        .next()
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                    {
+                        println!("  {line}");
+                    }
                 }
             }
             Ok(())

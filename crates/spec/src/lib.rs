@@ -8,6 +8,7 @@
 mod convert;
 mod skeleton;
 
+use serde::Serialize;
 use soroban_gauge_core::{GaugeError, Result};
 use stellar_xdr::{
     ScAddress, ScSpecEntry, ScSpecFunctionV0, ScSpecTypeDef, ScSpecUdtEnumV0, ScSpecUdtStructV0,
@@ -24,14 +25,14 @@ pub struct ContractSpec {
 }
 
 /// One function parameter, for display.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Param {
     pub name: String,
     pub type_name: String,
 }
 
 /// One exported function, for display.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Function {
     pub name: String,
     pub params: Vec<Param>,
@@ -42,6 +43,12 @@ pub struct Function {
 impl ContractSpec {
     /// Reads the spec embedded in `wasm`.
     pub fn from_wasm(wasm: &[u8]) -> Result<Self> {
+        if has_valid_wasm_header(wasm) && !has_contract_spec_section(wasm) {
+            return Err(GaugeError::Spec(
+                "no contractspecv0 section: is this a Soroban contract built with stellar contract build?"
+                    .into(),
+            ));
+        }
         let entries = soroban_spec::read::from_wasm(wasm)
             .map_err(|e| GaugeError::Spec(format!("reading contract spec from wasm: {e}")))?;
         Ok(Self { entries })
@@ -116,6 +123,58 @@ impl ContractSpec {
 
 /// Name the SDK gives a contract constructor.
 pub const CONSTRUCTOR: &str = "__constructor";
+
+fn has_valid_wasm_header(wasm: &[u8]) -> bool {
+    wasm.len() >= 8
+        && wasm[..4] == [0x00, 0x61, 0x73, 0x6d]
+        && wasm[4..8] == [0x01, 0x00, 0x00, 0x00]
+}
+
+fn read_u32_leb(bytes: &[u8], start: usize) -> Option<(u32, usize)> {
+    let mut value = 0u32;
+    for i in 0..5 {
+        let pos = start + i;
+        let b = *bytes.get(pos)?;
+        value |= u32::from(b & 0x7f) << (i * 7);
+        if b & 0x80 == 0 {
+            return Some((value, pos + 1));
+        }
+    }
+    None
+}
+
+fn has_contract_spec_section(wasm: &[u8]) -> bool {
+    let mut pos = 8;
+    while pos < wasm.len() {
+        let section_id = wasm[pos];
+        pos += 1;
+        let (section_size, payload_start) = match read_u32_leb(wasm, pos) {
+            Some(v) => v,
+            None => return false,
+        };
+        pos = payload_start;
+        let payload_end = match pos.checked_add(section_size as usize) {
+            Some(end) if end <= wasm.len() => end,
+            _ => return false,
+        };
+        if section_id == 0 {
+            let payload = &wasm[pos..payload_end];
+            let mut name_pos = 0;
+            if let Some((name_len, after_len)) = read_u32_leb(payload, name_pos) {
+                name_pos = after_len;
+                if let Some(name_end) = name_pos.checked_add(name_len as usize) {
+                    if name_end <= payload.len()
+                        && &payload[name_pos..name_end] == b"contractspecv0"
+                    {
+                        return true;
+                    }
+                }
+            }
+        }
+        pos = payload_end;
+    }
+    false
+}
 
 fn describe(f: &ScSpecFunctionV0) -> Function {
     Function {
@@ -290,5 +349,15 @@ mod tests {
     #[test]
     fn rejects_non_wasm() {
         assert!(ContractSpec::from_wasm(b"not wasm").is_err());
+    }
+
+    #[test]
+    fn reports_wasm_without_contract_spec_section() {
+        let wasm = [0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00];
+        let err = ContractSpec::from_wasm(&wasm).unwrap_err();
+        assert!(err
+            .to_string()
+            .contains("no contractspecv0 section: is this a Soroban contract built with stellar contract build?")
+        );
     }
 }

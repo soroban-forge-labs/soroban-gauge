@@ -121,8 +121,10 @@ setup = [                                # run first, not measured
 instructions = 2_000_000
 ```
 
-Full reference: [docs/gauge-toml.md](docs/gauge-toml.md). What each metric
-means: [docs/metrics.md](docs/metrics.md).
+Full reference: [docs/gauge-toml.md](docs/gauge-toml.md). Step-by-step token
+walkthrough: [docs/tutorial.md](docs/tutorial.md). What each metric means:
+[docs/metrics.md](docs/metrics.md). Troubleshooting:
+[docs/troubleshooting.md](docs/troubleshooting.md).
 
 ## In CI
 
@@ -130,7 +132,8 @@ means: [docs/metrics.md](docs/metrics.md).
 dogfooding itself: on every pull request it measures the example contract on
 the PR and on `main`, posts the diff to the job summary and fails when the
 budget is exceeded. Copy it for your own contract; [docs/ci.md](docs/ci.md)
-walks through it.
+walks through it. For projects scaffolded with soroban-forge, see
+[docs/with-soroban-forge.md](docs/with-soroban-forge.md).
 
 ## How accurate is it?
 

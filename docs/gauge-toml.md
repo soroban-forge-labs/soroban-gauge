@@ -155,6 +155,14 @@ Values are converted using the parameter types in the contract spec:
 | enum (`#[contracttype] enum` with integer values) | case name as a string, or the integer |
 | union | `"Case"` for a case without values, `["Case", v1, ...]` for one with values |
 
+Map keys may be non-string types. For example, a parameter of type
+`Map<Address, i128>` can be written with account aliases or contract/ account
+strkeys:
+
+```toml
+args = { balances = { "@alice" = "100000000", "@bob" = "250000000" } }
+```
+
 Not supported yet: `U256`, `I256`, `MuxedAddress`, `Val`, `Error`, `Result`
 arguments. Using one gives an error that names the type.
 

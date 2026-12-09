@@ -227,6 +227,31 @@ fn list_shows_signatures() {
         out.contains("increment(user: Address, by: u32) -> Result<u32, Error>"),
         "{out}"
     );
+    assert!(out.contains("Adds `by` to `user`'s counter"), "{out}");
+}
+
+#[test]
+fn list_json_and_no_docs() {
+    let o = bin()
+        .args(["list", "--json"])
+        .arg(fixture())
+        .output()
+        .unwrap();
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let out: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
+    assert!(out["functions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|f| f["name"] == "increment"));
+
+    let o = bin()
+        .args(["list", "--no-docs"])
+        .arg(fixture())
+        .output()
+        .unwrap();
+    let out = String::from_utf8(o.stdout).unwrap();
+    assert!(!out.contains("Adds `by`"), "{out}");
 }
 
 #[test]
