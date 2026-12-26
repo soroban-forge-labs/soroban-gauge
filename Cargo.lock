@@ -2263,9 +2263,12 @@ name = "soroban-gauge-runner"
 version = "0.1.0"
 dependencies = [
  "hex",
+ "serde_json",
  "sha2 0.11.3",
+ "soroban-env-host",
  "soroban-gauge-core",
  "soroban-gauge-spec",
+ "soroban-ledger-snapshot",
  "soroban-sdk",
  "toml",
 ]

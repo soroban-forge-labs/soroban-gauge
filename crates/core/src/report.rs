@@ -65,6 +65,11 @@ pub struct ScenarioResult {
     /// change in `contract_events_size_bytes`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub events: Vec<Event>,
+    /// Ledger sequence of the snapshot the scenario started from, when the
+    /// contract has a `snapshot`. Real state changes between ledgers, so
+    /// `diff` notes when two reports measured against different ones.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ledger: Option<u32>,
 }
 
 /// One emitted contract event, in short form.

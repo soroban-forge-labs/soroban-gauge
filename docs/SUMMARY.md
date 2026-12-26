@@ -7,6 +7,7 @@
 - [Install](install.md)
 - [Tutorial: measure a token contract](tutorial.md)
 - [Using soroban-gauge with soroban-forge](with-soroban-forge.md)
+- [Measuring against real ledger state](snapshots.md)
 
 # In CI
 

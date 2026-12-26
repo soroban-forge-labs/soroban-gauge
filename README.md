@@ -125,6 +125,40 @@ walkthrough: [docs/tutorial.md](docs/tutorial.md). What each metric means:
 [docs/metrics.md](docs/metrics.md). Troubleshooting:
 [docs/troubleshooting.md](docs/troubleshooting.md).
 
+## Against real ledger state
+
+Point a contract at a snapshot from `stellar snapshot create` and every
+scenario starts from that real state instead of an empty ledger. Add `id` to
+call a contract that is already deployed, with its real storage, and
+`upgrade = true` to measure your new build on that storage before you ship it.
+
+```toml
+[contract]
+wasm = "pool.wasm"                       # stellar contract fetch --id C... -o pool.wasm
+snapshot = "snapshot.json"               # stellar snapshot create --address C... --network testnet
+id = "CCEBVDYM32YNYCVNRXQKDFFPISJJCV557CDZEIRBEE4NCV4KHPQ44HGF"
+```
+
+Walkthrough with a Blend lending pool on testnet: [docs/snapshots.md](docs/snapshots.md).
+
+## On real ledger state
+
+By default each scenario starts from an empty ledger. Point gauge at a
+`stellar snapshot create` file and it measures your contract on the storage
+it has on the network, calls the contracts it really talks to, or measures
+a new build against a deployed contract's storage before you upgrade it:
+
+```toml
+[contract]
+wasm = "../../fixtures/blend-pool-v2.wasm"
+snapshot = "snapshot.json"                                   # real testnet state
+id = "CCEBVDYM32YNYCVNRXQKDFFPISJJCV557CDZEIRBEE4NCV4KHPQ44HGF"  # the deployed pool
+# upgrade = true                                             # measure this build on its storage
+```
+
+[`examples/blend-testnet/`](examples/blend-testnet/) does this for the Blend
+V2 lending pool on testnet. More in [docs/snapshots.md](docs/snapshots.md).
+
 ## In CI
 
 This repository is a GitHub Action. On every pull request it measures your

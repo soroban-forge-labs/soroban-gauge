@@ -198,7 +198,21 @@ fn run(cli: Cli) -> Result<()> {
                     Some(w) => w.clone(),
                     None => part.wasm_path(&config),
                 };
-                let mut r = soroban_gauge_runner::run(&part, &read_wasm(&wasm_path, true)?, &opts);
+                let ledger = match part.contract().snapshot_path(&config) {
+                    Some(path) => Some(soroban_gauge_runner::Ledger::read(&path).map_err(
+                        |message| GaugeError::Config {
+                            path: config.clone(),
+                            message,
+                        },
+                    )?),
+                    None => None,
+                };
+                let mut r = soroban_gauge_runner::run_on(
+                    &part,
+                    &read_wasm(&wasm_path, true)?,
+                    ledger.as_ref(),
+                    &opts,
+                );
                 if cfg.contracts.len() > 1 {
                     for s in &mut r.scenarios {
                         s.contract = part.contract().name.clone();
@@ -406,7 +420,10 @@ fn run(cli: Cli) -> Result<()> {
 fn check(cfg: &GaugeConfig, spec: &ContractSpec) -> Vec<String> {
     let mut problems = Vec::new();
     let mut any = soroban_gauge_spec::AnyAddress;
+    // A contract already deployed at `id` in a snapshot is not constructed.
+    let deployed = cfg.contract().id.is_some();
     match spec.constructor() {
+        Some(_) if deployed => {}
         Some(_) => {
             if let Err(e) = spec.args(
                 soroban_gauge_spec::CONSTRUCTOR,

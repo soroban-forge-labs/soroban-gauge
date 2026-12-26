@@ -114,3 +114,17 @@ jobs:
             echo "::error::docs/cli-reference.md is out of date. Run: cargo build --release && scripts/gen-cli-reference.sh > docs/cli-reference.md"
             exit 1
           fi
+
+  snapshot-example:
+    name: snapshot example (Blend pool, offline)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable
+      - uses: Swatinem/rust-cache@770a4141d216c808f6a0edd5ce7e70f2a7731e2f # v2
+      - run: cargo build --release --locked
+      # Runs against the committed testnet snapshot: no network, no RPC.
+      - name: Measure the Blend pool on its testnet state
+        run: ./target/release/soroban-gauge run -c examples/blend-testnet/gauge.toml -f markdown >> "$GITHUB_STEP_SUMMARY"

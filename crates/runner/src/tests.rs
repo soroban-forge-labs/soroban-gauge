@@ -186,3 +186,146 @@ fn records_events_of_the_measured_call_only() {
     let read = run_one("[[scenario]]\nname = \"get\"\nfn = \"get\"\nargs = { user = \"@a\" }\n");
     assert!(read.events.is_empty());
 }
+
+/// A ledger with the counter deployed at a known address and `alice`
+/// already counted once, as `stellar snapshot create` would capture it.
+fn deployed_counter() -> (Ledger, String, String) {
+    use soroban_sdk::testutils::{Address as _, Ledger as _};
+    use soroban_sdk::xdr::ScAddress;
+    let env = Env::new_with_config(EnvTestConfig {
+        capture_snapshot_at_drop: false,
+    });
+    env.mock_all_auths();
+    env.ledger().set_sequence_number(4242);
+    let admin = Address::generate(&env);
+    let alice = Address::generate(&env);
+    let contract = env.register(wasm().as_slice(), (admin,));
+    let by: u32 = 1;
+    env.invoke_contract::<u32>(
+        &contract,
+        &Symbol::new(&env, "increment"),
+        soroban_sdk::vec![&env, alice.to_val(), by.into()],
+    );
+    let id = ScAddress::from(&contract).to_string();
+    let alice = ScAddress::from(&alice).to_string();
+    (Ledger::from_snapshot(env.to_ledger_snapshot()), id, alice)
+}
+
+/// A valid contract address that nothing is deployed at.
+fn absent_contract() -> String {
+    use soroban_sdk::xdr::{ContractId, Hash, ScAddress};
+    ScAddress::Contract(ContractId(Hash([7; 32]))).to_string()
+}
+
+fn deployed_config(id: &str, extra: &str, scenarios: &str) -> GaugeConfig {
+    let text = format!(
+        "[contract]\nwasm = \"counter.wasm\"\nsnapshot = \"snapshot.json\"\nid = \"{id}\"\n{extra}\n{scenarios}"
+    );
+    GaugeConfig::parse(&text, Path::new("gauge.toml")).unwrap()
+}
+
+#[test]
+fn snapshot_reports_what_is_deployed() {
+    let (ledger, id, _) = deployed_counter();
+    assert_eq!(ledger.sequence(), 4242);
+    let hash: [u8; 32] = Sha256::digest(wasm()).into();
+    assert_eq!(ledger.deployed(&id).unwrap(), Some(Deployed::Wasm(hash)));
+    assert_eq!(ledger.deployed(&absent_contract()).unwrap(), None);
+    assert!(ledger.deployed("GAAAA").is_err());
+}
+
+#[test]
+fn calls_a_deployed_contract_with_its_real_storage() {
+    let (ledger, id, alice) = deployed_counter();
+    let inc = format!(
+        "[[scenario]]\nname = \"inc\"\nfn = \"increment\"\nargs = {{ user = \"{alice}\", by = 1 }}\n"
+    );
+    let on_snapshot = run_on(
+        &deployed_config(&id, "", &inc),
+        &wasm(),
+        Some(&ledger),
+        &RunOptions::default(),
+    );
+    let s = &on_snapshot.scenarios[0];
+    assert_eq!(s.status, Status::Ok, "{:?}", s.error);
+    assert_eq!(s.ledger, Some(4242));
+
+    // The snapshot already holds alice's counter entry, with its real TTL,
+    // so the call only updates it. On a fresh deploy the same call creates
+    // the entry and pays rent for it. (Snapshot entries are preloaded into
+    // host storage, so they are not mistaken for new ones and charged rent.)
+    let fresh = run_one(
+        "[[scenario]]\nname = \"inc\"\nfn = \"increment\"\nargs = { user = \"@alice\", by = 1 }\n",
+    );
+    assert_eq!(fresh.ledger, None);
+    let (snap, fresh) = (s.resources.as_ref().unwrap(), fresh.resources.unwrap());
+    assert!(
+        snap.persistent_entry_rent_bumps < fresh.persistent_entry_rent_bumps,
+        "{snap:?} vs {fresh:?}"
+    );
+}
+
+#[test]
+fn a_different_deployed_wasm_is_refused_unless_upgrading() {
+    let (ledger, id, alice) = deployed_counter();
+    let get =
+        format!("[[scenario]]\nname = \"get\"\nfn = \"get\"\nargs = {{ user = \"{alice}\" }}\n");
+    let mut other = wasm();
+    other.extend_from_slice(&[0, 5, 4, b'n', b'o', b't', b'e']); // empty custom section "note": same code, new hash
+    let r = run_on(
+        &deployed_config(&id, "", &get),
+        &other,
+        Some(&ledger),
+        &RunOptions::default(),
+    );
+    let error = r.scenarios[0].error.as_deref().unwrap();
+    assert!(error.contains("upgrade = true"), "{error}");
+
+    let r = run_on(
+        &deployed_config(&id, "upgrade = true", &get),
+        &other,
+        Some(&ledger),
+        &RunOptions::default(),
+    );
+    assert_eq!(
+        r.scenarios[0].status,
+        Status::Ok,
+        "{:?}",
+        r.scenarios[0].error
+    );
+}
+
+#[test]
+fn an_address_missing_from_the_snapshot_is_reported() {
+    let (ledger, _, _) = deployed_counter();
+    let missing = &absent_contract();
+    let r = run_on(
+        &deployed_config(missing, "", "[[scenario]]\nname = \"a\"\nfn = \"admin\"\n"),
+        &wasm(),
+        Some(&ledger),
+        &RunOptions::default(),
+    );
+    let error = r.scenarios[0].error.as_deref().unwrap();
+    assert!(
+        error.contains("not in the snapshot (ledger 4242)"),
+        "{error}"
+    );
+}
+
+#[test]
+fn a_new_contract_can_be_deployed_into_a_snapshot() {
+    let (ledger, _, _) = deployed_counter();
+    let r = run_on(
+        &config("[[scenario]]\nname = \"inc\"\nfn = \"increment\"\nargs = { user = \"@alice\", by = 1 }\n"),
+        &wasm(),
+        Some(&ledger),
+        &RunOptions::default(),
+    );
+    assert_eq!(
+        r.scenarios[0].status,
+        Status::Ok,
+        "{:?}",
+        r.scenarios[0].error
+    );
+    assert_eq!(r.scenarios[0].ledger, Some(4242));
+}

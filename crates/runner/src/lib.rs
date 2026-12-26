@@ -7,11 +7,17 @@
 //! resets metering before every top-level call, so only that last call is
 //! reported.
 //!
+//! With a `snapshot` in gauge.toml, every scenario starts from that real
+//! ledger state instead of an empty ledger (see [`Ledger`]).
+//!
 //! What the numbers do and do not include is documented in
 //! `docs/accuracy.md`. In short: auth is mocked (no signature verification
 //! cost) and transaction-size fees are not modelled.
 
 mod accounts;
+mod ledger;
+
+pub use ledger::{Deployed, Ledger};
 
 use std::panic::{self, AssertUnwindSafe};
 
@@ -42,9 +48,22 @@ pub struct RunOptions {
     pub no_network_limits: bool,
 }
 
-/// Runs every scenario in `config` against `wasm`.
+/// Runs every scenario in `config` against `wasm`, each from an empty ledger.
 pub fn run(config: &GaugeConfig, wasm: &[u8], opts: &RunOptions) -> Report {
-    let spec = ContractSpec::from_wasm(wasm);
+    run_on(config, wasm, None, opts)
+}
+
+/// Runs every scenario in `config` against `wasm`, each from `ledger` when
+/// given. `config` must hold one contract (see `GaugeConfig::for_contract`).
+pub fn run_on(
+    config: &GaugeConfig,
+    wasm: &[u8],
+    ledger: Option<&Ledger>,
+    opts: &RunOptions,
+) -> Report {
+    let spec = ContractSpec::from_wasm(wasm)
+        .map_err(|e| e.to_string())
+        .and_then(|spec| check_deployment(config, wasm, ledger).map(|()| spec));
     let scenarios = config
         .scenarios
         .iter()
@@ -54,8 +73,8 @@ pub fn run(config: &GaugeConfig, wasm: &[u8], opts: &RunOptions) -> Report {
                 .is_none_or(|f| s.name.contains(f.as_str()))
         })
         .map(|s| match &spec {
-            Ok(spec) => run_scenario(config, spec, wasm, s, opts),
-            Err(e) => failed(s, e.to_string()),
+            Ok(spec) => run_scenario(config, spec, wasm, ledger, s, opts),
+            Err(e) => failed(s, e.clone()),
         })
         .collect();
 
@@ -95,10 +114,51 @@ fn split_first_line(message: &str) -> (String, Option<String>) {
     }
 }
 
+/// Checks, before any scenario runs, that the contract `id` points at is
+/// in the snapshot and runs `wasm` (unless `upgrade` is set). A mismatch
+/// fails every scenario with the same message instead of measuring the
+/// wrong code.
+fn check_deployment(
+    config: &GaugeConfig,
+    wasm: &[u8],
+    ledger: Option<&Ledger>,
+) -> Result<(), String> {
+    let contract = config.contract();
+    let (Some(id), Some(ledger)) = (&contract.id, ledger) else {
+        return Ok(());
+    };
+    match ledger.deployed(id)? {
+        None => Err(format!(
+            "contract {id} is not in the snapshot (ledger {}); create it with `stellar snapshot create --address {id} --network <network>`",
+            ledger.sequence()
+        )),
+        Some(Deployed::StellarAsset) => Err(format!(
+            "contract {id} is a Stellar Asset Contract, which has no wasm to measure; measure a contract that calls it instead"
+        )),
+        Some(Deployed::ExternalRef) => Err(format!(
+            "contract {id} runs code through an executable reference, which gauge cannot resolve yet; measure its wasm with `upgrade = true`"
+        )),
+        Some(Deployed::Wasm(_)) if contract.upgrade => Ok(()),
+        Some(Deployed::Wasm(hash)) => {
+            let local: [u8; 32] = Sha256::digest(wasm).into();
+            if hash == local {
+                Ok(())
+            } else {
+                Err(format!(
+                    "contract {id} runs wasm {} but gauge.toml's wasm is {}; fetch the deployed code with `stellar contract fetch --id {id} --network <network> -o <file>.wasm`, or set `upgrade = true` to measure this build against the deployed contract's storage",
+                    hex::encode(hash),
+                    hex::encode(local)
+                ))
+            }
+        }
+    }
+}
+
 fn run_scenario(
     config: &GaugeConfig,
     spec: &ContractSpec,
     wasm: &[u8],
+    ledger: Option<&Ledger>,
     s: &Scenario,
     opts: &RunOptions,
 ) -> ScenarioResult {
@@ -109,7 +169,9 @@ fn run_scenario(
     let previous_hook = panic::take_hook();
     panic::set_hook(Box::new(|_| {}));
     let started = std::time::Instant::now();
-    let outcome = panic::catch_unwind(AssertUnwindSafe(|| measure(config, spec, wasm, s, opts)));
+    let outcome = panic::catch_unwind(AssertUnwindSafe(|| {
+        measure(config, spec, wasm, ledger, s, opts)
+    }));
     let elapsed_ms = Some(started.elapsed().as_millis() as u64);
     panic::set_hook(previous_hook);
 
@@ -133,6 +195,7 @@ fn run_scenario(
     };
     ScenarioResult {
         elapsed_ms,
+        ledger: ledger.map(Ledger::sequence),
         ..result
     }
 }
@@ -214,12 +277,22 @@ fn measure(
     config: &GaugeConfig,
     spec: &ContractSpec,
     wasm: &[u8],
+    ledger: Option<&Ledger>,
     s: &Scenario,
     opts: &RunOptions,
 ) -> Result<Measured, String> {
-    let env = Env::new_with_config(EnvTestConfig {
+    let test_config = EnvTestConfig {
         capture_snapshot_at_drop: false,
-    });
+    };
+    let env = match ledger {
+        None => Env::new_with_config(test_config),
+        Some(ledger) => {
+            let mut env = Env::from_ledger_snapshot(ledger.source());
+            env.set_config(test_config);
+            ledger.preload(&env)?;
+            env
+        }
+    };
     env.mock_all_auths();
     if opts.no_network_limits {
         env.cost_estimate().disable_resource_limits();
@@ -227,23 +300,10 @@ fn measure(
 
     let mut accounts = Accounts::new(&env);
 
-    let ctor_args = match spec.constructor() {
-        Some(_) => spec
-            .args(
-                soroban_gauge_spec::CONSTRUCTOR,
-                config.contract().constructor.as_ref(),
-                &mut accounts,
-            )
-            .map_err(|e| format!("constructor: {e}"))?,
-        None if config.contract().constructor.is_some() => {
-            return Err(
-                "gauge.toml sets constructor args but the contract has no constructor".into(),
-            )
-        }
-        None => vec![],
+    let contract = match &config.contract().id {
+        Some(id) => deployed_contract(&env, id, wasm, config.contract().upgrade),
+        None => deploy(&env, config, spec, wasm, &mut accounts)?,
     };
-    let ctor_vals = to_vals(&env, ctor_args)?;
-    let contract = env.register(wasm, ctor_vals);
     accounts.set_contract(contract.clone());
 
     for (i, step) in s.setup.iter().enumerate() {
@@ -290,6 +350,61 @@ fn measure(
             temporary_entry_rent: f.temporary_entry_rent,
         },
     })
+}
+
+/// Registers `wasm` as a new contract, running its constructor.
+fn deploy(
+    env: &Env,
+    config: &GaugeConfig,
+    spec: &ContractSpec,
+    wasm: &[u8],
+    accounts: &mut Accounts,
+) -> Result<Address, String> {
+    let ctor_args = match spec.constructor() {
+        Some(_) => spec
+            .args(
+                soroban_gauge_spec::CONSTRUCTOR,
+                config.contract().constructor.as_ref(),
+                accounts,
+            )
+            .map_err(|e| format!("constructor: {e}"))?,
+        None if config.contract().constructor.is_some() => {
+            return Err(
+                "gauge.toml sets constructor args but the contract has no constructor".into(),
+            )
+        }
+        None => vec![],
+    };
+    let ctor_vals = to_vals(env, ctor_args)?;
+    Ok(env.register(wasm, ctor_vals))
+}
+
+/// The contract already deployed at `id` in the snapshot. With `upgrade`,
+/// its code is replaced by `wasm` first; its storage stays as it is.
+///
+/// The wasm is always uploaded: `stellar snapshot create` copies a
+/// contract's instance and storage but not always its code entry. Without
+/// `upgrade` the hash was already checked against the instance, so this
+/// recreates exactly the code entry the network has.
+fn deployed_contract(env: &Env, id: &str, wasm: &[u8], upgrade: bool) -> Address {
+    let contract = Address::from_str(env, id);
+    let hash = env
+        .deployer()
+        .upload_contract_wasm(soroban_sdk::Bytes::from_slice(env, wasm));
+    if upgrade {
+        env.as_contract(&contract, || {
+            env.deployer()
+                .update_current_contract(soroban_sdk::ContractExecutable::Wasm(hash));
+        });
+    }
+    // A freshly uploaded code entry starts with the minimum TTL, so the first
+    // call that extends the instance would also pay rent to extend the code,
+    // which on the network has long been live. Start it at the maximum
+    // instead; this runs before the measured call and is not counted.
+    let max = env.storage().max_ttl();
+    env.deployer()
+        .extend_ttl_for_code(contract.clone(), max, max);
+    contract
 }
 
 /// Human-readable description of every limit in `limits` that was exceeded.
