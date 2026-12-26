@@ -52,7 +52,7 @@ soroban-gauge completions fish > ~/.config/fish/completions/soroban-gauge.fish
 
 ```console
 $ soroban-gauge --version
-soroban-gauge 0.1.0 (soroban-sdk 29.0.1, report format 1)
+soroban-gauge 0.1.0 (soroban-sdk 30.1.0, report format 1)
 ```
 
 The soroban-sdk version matters: instruction counts come from that version's

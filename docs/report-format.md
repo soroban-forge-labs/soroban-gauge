@@ -7,7 +7,7 @@
 {
   "format_version": 1,
   "gauge_version": "0.1.0",
-  "sdk_version": "29.0.1",
+  "sdk_version": "30.1.0",
   "wasm": {
     "sha256": "b725438b49f66c287f8f9674fc12241dd3cb85d66dffb5ab41110c08fc9d686d",
     "size_bytes": 2411

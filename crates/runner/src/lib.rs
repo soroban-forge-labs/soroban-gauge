@@ -31,7 +31,7 @@ use accounts::Accounts;
 /// soroban-sdk version the measurements run on. Instruction counts depend on
 /// the host's cost model, so reports record it and `diff` warns when two
 /// reports disagree. A test checks it against the workspace Cargo.toml.
-pub const SDK_VERSION: &str = "29.0.1";
+pub const SDK_VERSION: &str = "30.1.0";
 
 /// Options that change how scenarios run, from CLI flags.
 #[derive(Debug, Clone, Default)]
