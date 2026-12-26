@@ -11,6 +11,20 @@ Entries are generated from Conventional Commit titles with
 
 ### Added
 
+- GitHub Action (`action.yml`): measures the PR and its base commit, writes
+  both tables and the diff to the job summary, optionally keeps one PR
+  comment up to date, and fails on a regression. Installs from the release
+  archive when one exists. See docs/github-action.md.
+- `release.yml`: prebuilt binaries for Linux (x86_64, aarch64), macOS (Intel,
+  Apple silicon) and Windows on every `v*` tag, with SHA-256 checksums;
+  `cargo binstall` metadata in Cargo.toml.
+- Documentation site: docs/ builds as an mdBook (`book.toml`, `docs.yml`),
+  published to GitHub Pages from main once Pages is enabled.
+- docs/cli-reference.md, generated from `--help` by
+  scripts/gen-cli-reference.sh, with a CI job that fails when it is stale.
+- docs/install.md.
+- Nightly workflow that builds and tests against the newest stable
+  soroban-sdk when it is newer than the pin.
 - `soroban-gauge run`: measure every scenario in `gauge.toml` (instructions,
   memory, reads, writes, bytes, events, rent, fee) in an in-process host.
 - `soroban-gauge diff`: compare two JSON reports against a percentage budget,
@@ -39,6 +53,11 @@ Entries are generated from Conventional Commit titles with
 - `diff --only-regressions` lists only the over-budget metrics; the summary and notes are unchanged (#53).
 - `diff --fail-on-removed` exits 1 when a baseline scenario is missing from the new report (#57).
 - `diff -f json` has a `summary` object with `regressions`, `improvements`, `within_budget`, `added` and `removed` counts (#61).
+
+### Changed
+
+- The dogfooding gauge workflow now runs through the action itself.
+- Every third-party action in the workflows is pinned to a commit SHA.
 
 ### Fixed
 

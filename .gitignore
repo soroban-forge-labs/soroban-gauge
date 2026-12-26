@@ -5,3 +5,4 @@ examples/*/target
 # Reports from local runs; commit a baseline deliberately if you want one.
 /gauge-report*.json
 __pycache__/
+/book

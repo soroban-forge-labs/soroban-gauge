@@ -1,0 +1,52 @@
+# Every night, check whether a newer stable soroban-sdk than the one pinned in
+# Cargo.toml is out. If there is one, build and test against it, so we learn
+# about breakage (and cost-model changes) before a user does.
+#
+# A failure here never blocks a PR; it means "time to bump the pin". Cost
+# numbers are expected to change with a new SDK major; that is not a failure.
+name: nightly soroban-sdk
+
+on:
+  schedule:
+    - cron: "17 4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  latest-sdk:
+    name: test against the latest soroban-sdk
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable
+      - name: Compare the pin with crates.io
+        id: sdk
+        run: |
+          set -euo pipefail
+          pinned="$(sed -n 's/^soroban-sdk = { version = "=\([^"]*\)".*/\1/p' Cargo.toml)"
+          latest="$(curl -fsSL -A "soroban-gauge-nightly (https://github.com/soroban-forge-labs/soroban-gauge)" \
+            https://crates.io/api/v1/crates/soroban-sdk | jq -r '.crate.max_stable_version')"
+          test -n "$pinned" && test -n "$latest" && test "$latest" != null
+          echo "Pinned soroban-sdk $pinned, latest stable $latest" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "pinned=$pinned" >> "$GITHUB_OUTPUT"
+          echo "latest=$latest" >> "$GITHUB_OUTPUT"
+      - name: Use the latest SDK
+        if: steps.sdk.outputs.latest != steps.sdk.outputs.pinned
+        env:
+          PINNED: ${{ steps.sdk.outputs.pinned }}
+          LATEST: ${{ steps.sdk.outputs.latest }}
+        run: |
+          set -euo pipefail
+          sed -i "s/\"=$PINNED\"/\"=$LATEST\"/g" Cargo.toml
+          grep -n "=$LATEST" Cargo.toml
+          cargo update -p soroban-sdk -p soroban-spec
+      - name: Build and test
+        if: steps.sdk.outputs.latest != steps.sdk.outputs.pinned
+        run: cargo test --workspace
+      - name: Up to date
+        if: steps.sdk.outputs.latest == steps.sdk.outputs.pinned
+        run: echo "soroban-sdk pin is the latest stable release; nothing to test." >> "$GITHUB_STEP_SUMMARY"

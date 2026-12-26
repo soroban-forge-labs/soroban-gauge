@@ -1,0 +1,72 @@
+# Builds docs/ as an mdBook (book.toml) on every PR, as a check that the book
+# still compiles, and publishes it to GitHub Pages on pushes to main.
+#
+# One-time step for a repo admin: Settings -> Pages -> Build and deployment ->
+# Source -> "GitHub Actions". Until then the deploy job is skipped.
+name: docs
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  MDBOOK_VERSION: v0.5.4
+
+jobs:
+  build:
+    name: build book
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: read # only to ask whether Pages is enabled
+    outputs:
+      pages: ${{ steps.pages.outputs.enabled }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install mdBook
+        # Official binary release, pinned. https://github.com/rust-lang/mdBook/releases
+        run: |
+          mkdir -p ~/.local/bin
+          curl -fsSL "https://github.com/rust-lang/mdBook/releases/download/${MDBOOK_VERSION}/mdbook-${MDBOOK_VERSION}-x86_64-unknown-linux-gnu.tar.gz" \
+            | tar xz -C ~/.local/bin
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - run: mdbook build
+      - name: Is GitHub Pages enabled?
+        id: pages
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh api "repos/$GITHUB_REPOSITORY/pages" >/dev/null 2>&1; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::GitHub Pages is not enabled for this repository; skipping the deploy."
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Upload book as a Pages artifact
+        if: steps.pages.outputs.enabled == 'true'
+        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5
+        with:
+          path: book
+
+  deploy:
+    name: deploy to GitHub Pages
+    needs: build
+    if: needs.build.outputs.pages == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5
