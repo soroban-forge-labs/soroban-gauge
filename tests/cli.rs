@@ -366,7 +366,7 @@ fn version_names_the_sdk_and_report_format() {
     assert!(o.status.success());
     let out = String::from_utf8(o.stdout).unwrap();
     let want = format!(
-        "soroban-gauge {} (soroban-sdk 29.0.1, report format 1)",
+        "soroban-gauge {} (soroban-sdk 30.1.0, report format 1)",
         env!("CARGO_PKG_VERSION")
     );
     assert!(out.contains(&want), "{out}");

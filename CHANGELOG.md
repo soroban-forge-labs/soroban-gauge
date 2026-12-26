@@ -9,6 +9,10 @@ Entries are generated from Conventional Commit titles with
 
 ## [Unreleased]
 
+### Changed
+
+- Measures with soroban-sdk 30.1.0 (was 29.0.1), the latest stable release, and stellar-xdr 30. The example counter's numbers are unchanged. Compare reports made with the same SDK version: `soroban-gauge --version` and each report's `sdk_version` say which.
+
 ### Added
 
 - `soroban-gauge run`: measure every scenario in `gauge.toml` (instructions,

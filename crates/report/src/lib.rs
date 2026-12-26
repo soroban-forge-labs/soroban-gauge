@@ -179,7 +179,7 @@ mod tests {
         Report {
             format_version: REPORT_FORMAT_VERSION,
             gauge_version: "0.1.0".into(),
-            sdk_version: "29.0.1".into(),
+            sdk_version: "30.1.0".into(),
             wasm: WasmInfo {
                 sha256: "ab".repeat(32),
                 size_bytes: 2411,
