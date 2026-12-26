@@ -10,6 +10,15 @@ readme = "README.md"
 keywords = ["soroban", "stellar", "smart-contracts", "gas", "benchmark"]
 categories = ["command-line-utilities", "development-tools"]
 
+# `cargo binstall soroban-gauge` downloads the archives release.yml publishes.
+[package.metadata.binstall]
+pkg-url = "{ repo }/releases/download/v{ version }/{ name }-{ version }-{ target }.{ archive-format }"
+bin-dir = "{ bin }{ binary-ext }"
+pkg-fmt = "tgz"
+
+[package.metadata.binstall.overrides.x86_64-pc-windows-msvc]
+pkg-fmt = "zip"
+
 [[bin]]
 name = "soroban-gauge"
 path = "src/main.rs"

@@ -57,22 +57,20 @@ time and says "this PR made `transfer` 12% more expensive".
 
 ## Install
 
-From source (Rust 1.91+):
+Prebuilt binaries for Linux, macOS and Windows are attached to each
+[release](https://github.com/soroban-forge-labs/soroban-gauge/releases):
+
+```sh
+cargo binstall soroban-gauge --git https://github.com/soroban-forge-labs/soroban-gauge
+```
+
+Or from source (Rust 1.91+):
 
 ```sh
 cargo install --git https://github.com/soroban-forge-labs/soroban-gauge --locked
 ```
 
-Shell completions (bash, zsh, fish, powershell, elvish):
-
-```sh
-# zsh: put the script somewhere on $fpath
-soroban-gauge completions zsh > ~/.zfunc/_soroban-gauge
-# bash
-soroban-gauge completions bash > ~/.local/share/bash-completion/completions/soroban-gauge
-# fish
-soroban-gauge completions fish > ~/.config/fish/completions/soroban-gauge.fish
-```
+Shell completions, manual downloads and checksums: [docs/install.md](docs/install.md).
 
 ## Quickstart
 
@@ -121,19 +119,34 @@ setup = [                                # run first, not measured
 instructions = 2_000_000
 ```
 
-Full reference: [docs/gauge-toml.md](docs/gauge-toml.md). Step-by-step token
+Full reference: [docs/gauge-toml.md](docs/gauge-toml.md). Every command and
+flag: [docs/cli-reference.md](docs/cli-reference.md). Step-by-step token
 walkthrough: [docs/tutorial.md](docs/tutorial.md). What each metric means:
 [docs/metrics.md](docs/metrics.md). Troubleshooting:
 [docs/troubleshooting.md](docs/troubleshooting.md).
 
 ## In CI
 
-[`.github/workflows/gauge.yml`](.github/workflows/gauge.yml) is this repo
-dogfooding itself: on every pull request it measures the example contract on
-the PR and on `main`, posts the diff to the job summary and fails when the
-budget is exceeded. Copy it for your own contract; [docs/ci.md](docs/ci.md)
-walks through it. For projects scaffolded with soroban-forge, see
-[docs/with-soroban-forge.md](docs/with-soroban-forge.md).
+This repository is a GitHub Action. On every pull request it measures your
+contract on the PR and on its base, puts both tables and the diff in the job
+summary (and, if you like, in one PR comment it keeps up to date), and fails
+when a function goes over budget:
+
+```yaml
+- uses: actions/checkout@v4
+  with:
+    fetch-depth: 0
+- uses: soroban-forge-labs/soroban-gauge@v0.1.0
+  with:
+    build: stellar contract build
+    comment: true          # needs pull-requests: write
+```
+
+All inputs and outputs: [docs/github-action.md](docs/github-action.md).
+GitLab CI, CircleCI and committed baselines: [docs/ci.md](docs/ci.md). For
+projects scaffolded with soroban-forge, see
+[docs/with-soroban-forge.md](docs/with-soroban-forge.md). This repo dogfoods
+the action in [`.github/workflows/gauge.yml`](.github/workflows/gauge.yml).
 
 ## How accurate is it?
 
