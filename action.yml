@@ -1,0 +1,138 @@
+name: soroban-gauge
+description: >-
+  Measure what every Soroban contract function costs on the pull request and
+  on its base, post the diff, and fail when a function goes over budget.
+author: soroban-forge-labs
+branding:
+  icon: activity
+  color: blue
+
+inputs:
+  config:
+    description: Path to gauge.toml.
+    default: gauge.toml
+  wasm:
+    description: >-
+      The contract wasm to measure, relative to the repository root. Defaults
+      to the `wasm` in gauge.toml.
+    default: ""
+  build:
+    description: >-
+      Shell command that builds the wasm, for example
+      `stellar contract build`. Runs in the repository root for the PR and
+      again in a worktree of the base commit. Leave empty if the wasm is
+      committed.
+    default: ""
+  max-increase:
+    description: Override the default allowed increase, in percent.
+    default: ""
+  baseline:
+    description: >-
+      A committed JSON report to diff against instead of measuring the base
+      commit. Use this when building the base in CI is too slow.
+    default: ""
+  comment:
+    description: >-
+      Post the diff as a pull request comment, updated in place on every
+      push. Needs `pull-requests: write` and the `github-token` input.
+    default: "false"
+  fail-on-regression:
+    description: Fail the step when a metric is over budget.
+    default: "true"
+  version:
+    description: >-
+      soroban-gauge version to install (a release like `0.2.0`, or a git
+      ref). Defaults to the ref this action was used at.
+    default: ""
+  github-token:
+    description: Token used to post the comment and to download releases.
+    default: ${{ github.token }}
+
+outputs:
+  report:
+    description: Path of the JSON report for this commit.
+    value: ${{ steps.head.outputs.report }}
+  diff:
+    description: Path of the markdown diff (empty when there was no base).
+    value: ${{ steps.diff.outputs.diff }}
+  regressed:
+    description: "`true` when at least one metric went over budget."
+    value: ${{ steps.diff.outputs.regressed }}
+
+runs:
+  using: composite
+  steps:
+    - name: Install soroban-gauge
+      shell: bash
+      env:
+        GAUGE_VERSION: ${{ inputs.version }}
+        ACTION_REF: ${{ github.action_ref }}
+        GH_TOKEN: ${{ inputs.github-token }}
+      run: "\"$GITHUB_ACTION_PATH/.github/scripts/action-install.sh\""
+
+    - name: Measure this commit
+      id: head
+      shell: bash
+      env:
+        CONFIG: ${{ inputs.config }}
+        WASM: ${{ inputs.wasm }}
+        BUILD: ${{ inputs.build }}
+      run: |
+        set -euo pipefail
+        out="$RUNNER_TEMP/soroban-gauge"
+        mkdir -p "$out"
+        if [ -n "$BUILD" ]; then bash -c "$BUILD"; fi
+        args=(run -c "$CONFIG" -o "$out/head.json" -f markdown)
+        if [ -n "$WASM" ]; then args+=(--wasm "$WASM"); fi
+        soroban-gauge "${args[@]}" >> "$GITHUB_STEP_SUMMARY"
+        echo "report=$out/head.json" >> "$GITHUB_OUTPUT"
+
+    - name: Measure the base
+      id: base
+      if: github.event_name == 'pull_request' || github.event_name == 'pull_request_target'
+      shell: bash
+      env:
+        CONFIG: ${{ inputs.config }}
+        WASM: ${{ inputs.wasm }}
+        BUILD: ${{ inputs.build }}
+        BASELINE: ${{ inputs.baseline }}
+        BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      run: "\"$GITHUB_ACTION_PATH/.github/scripts/action-base.sh\""
+
+    - name: Diff
+      id: diff
+      if: steps.base.outputs.report != ''
+      shell: bash
+      env:
+        CONFIG: ${{ inputs.config }}
+        MAX_INCREASE: ${{ inputs.max-increase }}
+        BASE_REPORT: ${{ steps.base.outputs.report }}
+        HEAD_REPORT: ${{ steps.head.outputs.report }}
+      run: |
+        set -uo pipefail
+        out="$RUNNER_TEMP/soroban-gauge"
+        args=(diff "$BASE_REPORT" "$HEAD_REPORT" -c "$CONFIG" -f markdown)
+        if [ -n "$MAX_INCREASE" ]; then args+=(--max-increase "$MAX_INCREASE"); fi
+        soroban-gauge "${args[@]}" > "$out/diff.md"
+        code=$?
+        if [ "$code" -gt 1 ]; then cat "$out/diff.md"; exit "$code"; fi
+        cat "$out/diff.md" >> "$GITHUB_STEP_SUMMARY"
+        echo "diff=$out/diff.md" >> "$GITHUB_OUTPUT"
+        if [ "$code" -eq 1 ]; then echo "regressed=true"; else echo "regressed=false"; fi >> "$GITHUB_OUTPUT"
+
+    - name: Comment on the pull request
+      if: inputs.comment == 'true' && steps.diff.outputs.diff != ''
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        DIFF: ${{ steps.diff.outputs.diff }}
+        PR: ${{ github.event.pull_request.number }}
+        REPO: ${{ github.repository }}
+      run: "\"$GITHUB_ACTION_PATH/.github/scripts/action-comment.sh\""
+
+    - name: Fail on regression
+      if: inputs.fail-on-regression == 'true' && steps.diff.outputs.regressed == 'true'
+      shell: bash
+      run: |
+        echo "::error::soroban-gauge: at least one metric is over budget (see the job summary)"
+        exit 1

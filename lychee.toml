@@ -9,4 +9,7 @@ exclude = [
   # Pages that need a signed-in browser.
   "^https://github.com/.*/security/advisories/new",
   "^https://codespaces.new/",
+  # Release archives exist only once a version is tagged (docs/install.md
+  # shows the URL pattern).
+  "^https://github.com/soroban-forge-labs/soroban-gauge/releases/download/",
 ]

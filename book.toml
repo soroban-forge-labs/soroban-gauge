@@ -1,0 +1,10 @@
+[book]
+authors = ["soroban-gauge contributors"]
+language = "en"
+src = "docs"
+title = "soroban-gauge"
+description = "Resource and fee budgets for Soroban smart contracts"
+
+[output.html]
+git-repository-url = "https://github.com/soroban-forge-labs/soroban-gauge"
+edit-url-template = "https://github.com/soroban-forge-labs/soroban-gauge/edit/main/{path}"

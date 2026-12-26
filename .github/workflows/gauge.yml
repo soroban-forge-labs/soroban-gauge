@@ -1,9 +1,13 @@
-# Dogfooding: measure the example contract on this PR and on the base branch,
-# post the cost diff to the job summary, fail on a regression.
+# Dogfooding: measure the example contract on this PR and on the base branch
+# with this repository's own GitHub Action (action.yml), post the cost diff to
+# the job summary, and fail on a regression.
+#
+# The action normally installs a released soroban-gauge; here the binary is
+# built from this commit first, so the PR's own code is what measures.
 #
 # Uses the committed fixtures/counter.wasm from each side, so no stellar-cli is
 # needed here (fixtures.yml checks the fixture matches examples/counter).
-# Copy this for your own contract: see docs/ci.md.
+# To use the action for your own contract, see docs/github-action.md.
 name: gauge
 
 on:
@@ -13,10 +17,6 @@ on:
 
 permissions:
   contents: read
-
-env:
-  CONFIG: examples/counter/gauge.toml
-  WASM: fixtures/counter.wasm
 
 jobs:
   measure:
@@ -29,35 +29,18 @@ jobs:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable
       - uses: Swatinem/rust-cache@770a4141d216c808f6a0edd5ce7e70f2a7731e2f # v2
-      - name: Build soroban-gauge
-        run: cargo build --release --locked
-      - name: Measure this commit
-        run: ./target/release/soroban-gauge run -c "$CONFIG" --wasm "$WASM" -o head.json -f markdown >> "$GITHUB_STEP_SUMMARY"
-      - name: Measure the base
-        if: github.event_name == 'pull_request'
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      - name: Build soroban-gauge from this commit
         run: |
-          if git cat-file -e "$BASE_SHA:$WASM" 2>/dev/null; then
-            git show "$BASE_SHA:$WASM" > base.wasm
-            # The PR's config, so new scenarios show up as new. A scenario the
-            # base contract cannot run is reported as failed, not compared.
-            ./target/release/soroban-gauge run -c "$CONFIG" --wasm base.wasm -o base.json -f json > /dev/null || true
-          fi
-      - name: Diff
-        if: github.event_name == 'pull_request'
-        run: |
-          if [ ! -f base.json ]; then
-            echo "No base measurement (fixture not on the base branch)." >> "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
-          set +e
-          ./target/release/soroban-gauge diff base.json head.json -c "$CONFIG" -f markdown > diff.md
-          code=$?
-          cat diff.md >> "$GITHUB_STEP_SUMMARY"
-          cat diff.md
-          exit $code
-      - uses: actions/upload-artifact@v7
+          cargo build --release --locked
+          echo "$PWD/target/release" >> "$GITHUB_PATH"
+      - name: soroban-gauge action
+        id: gauge
+        uses: ./
+        with:
+          config: examples/counter/gauge.toml
+          wasm: fixtures/counter.wasm
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
         with:
           name: gauge-reports
-          path: "*.json"
+          path: ${{ runner.temp }}/soroban-gauge/
