@@ -28,6 +28,10 @@ was on `main`? It is not a fee quote for submitting a transaction.
 - **Archived state.** Entries in this host are live, so `disk_read_*` is
   usually 0. A call that would need to restore archived entries on the network
   costs more there.
+- **Empty ledger by default.** Without a `snapshot`, storage starts empty and
+  every entry is brand new, so TTL extensions and storage growth that real
+  contracts pay for are missing. Measuring against a ledger snapshot
+  ([snapshots.md](snapshots.md)) includes them.
 
 ## When soroban-sdk changes
 

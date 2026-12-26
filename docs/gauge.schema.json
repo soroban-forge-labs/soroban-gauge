@@ -29,12 +29,30 @@
           "default": null,
           "description": "Constructor arguments, by parameter name (or positionally as an array)."
         },
+        "id": {
+          "description": "Address (`C...`) of a contract that is already deployed in\n`snapshot`. Scenarios call it, with its real storage, instead of\ndeploying `wasm` fresh. Requires `snapshot`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "name": {
           "description": "Required when the file has more than one contract; scenarios refer to\ntheir contract by this name.",
           "type": [
             "string",
             "null"
           ]
+        },
+        "snapshot": {
+          "description": "Ledger snapshot to start every scenario from, as written by\n`stellar snapshot create`. Relative to the config file. Without it,\nscenarios start from an empty ledger.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "upgrade": {
+          "description": "With `id`: swap the deployed contract's code for `wasm` before each\nscenario, keeping its storage, to measure an upgrade against real\nstate. Without it, `wasm` must be the code that is deployed.",
+          "type": "boolean"
         },
         "wasm": {
           "description": "Path to the contract wasm, relative to the config file.",

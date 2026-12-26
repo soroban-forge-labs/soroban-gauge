@@ -1,0 +1,40 @@
+# A Blend V2 lending pool that is live on testnet, measured on the state it
+# really has: reserves, interest rates, emissions and user positions copied
+# from the testnet history archive into snapshot.json. See docs/snapshots.md.
+#
+# fixtures/blend-pool-v2.wasm is the code deployed at `id` (gauge checks the
+# hash). The snapshot was trimmed to the pool configuration, its reserves and
+# one account; README.md here says how it was made.
+
+[contract]
+wasm = "../../fixtures/blend-pool-v2.wasm"
+snapshot = "snapshot.json"
+id = "CCEBVDYM32YNYCVNRXQKDFFPISJJCV557CDZEIRBEE4NCV4KHPQ44HGF"
+
+[[scenario]]
+name = "get_config"
+fn = "get_config"
+
+[[scenario]]
+name = "get_reserve_list"
+fn = "get_reserve_list"
+
+[[scenario]]
+name = "get_reserve: XLM"
+fn = "get_reserve"
+args = { asset = "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC" }
+
+[[scenario]]
+name = "get_reserve: USDC"
+fn = "get_reserve"
+args = { asset = "CAQCFVLOBK5GIULPNZRGATJJMIZL5BSP7X5YJVMGCPTUEPFM4AVSRCJU" }
+
+[[scenario]]
+name = "get_positions: account with open positions"
+fn = "get_positions"
+args = { address = "GDPAIYJ2FISB5H7JNWDNRERAIMGZSP4HVQKYMKO42KRB23GANJXNG2ZI" }
+
+[[scenario]]
+name = "get_positions: new account"
+fn = "get_positions"
+args = { address = "@alice" }

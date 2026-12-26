@@ -33,7 +33,10 @@ After changing a config type, regenerate it with
 | Key | Required | Meaning |
 |---|---|---|
 | `wasm` | yes | Path to the contract wasm. Relative paths are relative to the config file, not the working directory. `run --wasm <path>` overrides it. |
-| `constructor` | if the contract has a constructor with parameters | Constructor arguments, in the same forms as `args` below. |
+| `constructor` | if the contract has a constructor with parameters | Constructor arguments, in the same forms as `args` below. Not allowed with `id`. |
+| `snapshot` | no | Ledger snapshot from `stellar snapshot create`. Every scenario starts from this real ledger state instead of an empty ledger. Relative to the config file. See [snapshots.md](snapshots.md). |
+| `id` | no | Address (`C...`) of a contract deployed in `snapshot`. Scenarios call it with its real storage instead of deploying `wasm`. `wasm` must be the deployed code (`stellar contract fetch`), and is still used for the contract spec. Requires `snapshot`. |
+| `upgrade` | no | With `id`: replace the deployed code with `wasm` before each scenario and keep the storage, to measure an upgrade against real state. Default `false`. |
 
 ## Several contracts
 
@@ -72,7 +75,7 @@ describes the first contract.
 ## Environment variables
 
 `${VAR}` and `${VAR:-default}` are replaced from the environment in each
-contract's `wasm`, in `constructor` values and in every `args` value (scenarios
+contract's `wasm`, `snapshot` and `id`, in `constructor` values and in every `args` value (scenarios
 and setup steps):
 
 ```toml

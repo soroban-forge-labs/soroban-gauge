@@ -104,6 +104,26 @@ pub fn compare(base: &Report, head: &Report, budget: &Budget) -> Diff {
         ));
     }
 
+    let ledgers: Vec<String> = head
+        .scenarios
+        .iter()
+        .filter_map(|h| {
+            let b = base.scenarios.iter().find(|b| b.name == h.name)?;
+            (b.ledger != h.ledger).then(|| {
+                let show =
+                    |l: Option<u32>| l.map_or("no snapshot".to_string(), |l| format!("ledger {l}"));
+                format!("`{}` ({} vs {})", h.name, show(b.ledger), show(h.ledger))
+            })
+        })
+        .collect();
+    if !ledgers.is_empty() {
+        diff.warnings.push(format!(
+            "{} scenario(s) started from different ledger state: {}; on-chain storage may have changed between them, not only the code",
+            ledgers.len(),
+            ledgers.join(", ")
+        ));
+    }
+
     for h in &head.scenarios {
         let Some(b) = base.scenarios.iter().find(|b| b.name == h.name) else {
             diff.added.push(h.name.clone());
@@ -425,6 +445,27 @@ mod tests {
         head.sdk_version = "30.0.0".into();
         let d = compare(&report(&[("a", 1, 1)]), &head, &Budget::default());
         assert_eq!(d.warnings.len(), 1);
+    }
+
+    #[test]
+    fn different_snapshot_ledgers_warn() {
+        let mut base = report(&[("a", 1, 1), ("b", 1, 1)]);
+        let mut head = report(&[("a", 1, 1), ("b", 1, 1)]);
+        base.scenarios[0].ledger = Some(100);
+        head.scenarios[0].ledger = Some(200);
+        base.scenarios[1].ledger = Some(100);
+        head.scenarios[1].ledger = Some(100);
+        let d = compare(&base, &head, &Budget::default());
+        assert_eq!(d.warnings.len(), 1);
+        assert!(
+            d.warnings[0].contains("`a` (ledger 100 vs ledger 200)"),
+            "{:?}",
+            d.warnings
+        );
+        assert!(!d.warnings[0].contains("`b`"));
+
+        let d = compare(&base, &base, &Budget::default());
+        assert!(d.warnings.is_empty());
     }
 
     fn failed(mut r: Report, name: &str) -> Report {

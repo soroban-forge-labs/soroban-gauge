@@ -53,6 +53,9 @@ Entries are generated from Conventional Commit titles with
 - `diff --only-regressions` lists only the over-budget metrics; the summary and notes are unchanged (#53).
 - `diff --fail-on-removed` exits 1 when a baseline scenario is missing from the new report (#57).
 - `diff -f json` has a `summary` object with `regressions`, `improvements`, `within_budget`, `added` and `removed` counts (#61).
+- Real ledger state: `snapshot = "..."` in `[contract]` starts every scenario from a `stellar snapshot create` file, `id = "C..."` calls a contract that is already deployed in it with its real storage, and `upgrade = true` measures a new build against that storage. Reports record the snapshot's ledger per scenario, and `diff` warns when base and head used different ledgers.
+- `examples/blend-testnet/`: the Blend V2 lending pool live on testnet, measured on its real reserves and positions from a committed, trimmed snapshot; CI runs it offline.
+- `scripts/trim-snapshot.py` shrinks a snapshot to configuration plus the accounts you name (the Blend one: 68 MB to 85 KB).
 
 ### Changed
 

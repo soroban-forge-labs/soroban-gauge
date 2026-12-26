@@ -77,6 +77,21 @@ pub struct ContractConfig {
     #[serde(default)]
     #[schemars(with = "Option<serde_json::Value>")]
     pub constructor: Option<toml::Value>,
+    /// Ledger snapshot to start every scenario from, as written by
+    /// `stellar snapshot create`. Relative to the config file. Without it,
+    /// scenarios start from an empty ledger.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub snapshot: Option<PathBuf>,
+    /// Address (`C...`) of a contract that is already deployed in
+    /// `snapshot`. Scenarios call it, with its real storage, instead of
+    /// deploying `wasm` fresh. Requires `snapshot`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    /// With `id`: swap the deployed contract's code for `wasm` before each
+    /// scenario, keeping its storage, to measure an upgrade against real
+    /// state. Without it, `wasm` must be the code that is deployed.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub upgrade: bool,
 }
 
 /// How much a metric may grow between a baseline and a new report before
@@ -234,6 +249,47 @@ impl ContractConfig {
             _ => self.wasm.clone(),
         }
     }
+
+    /// The snapshot path, if any, resolved against the directory holding
+    /// `config_path`.
+    pub fn snapshot_path(&self, config_path: &Path) -> Option<PathBuf> {
+        let snapshot = self.snapshot.as_ref()?;
+        Some(match config_path.parent() {
+            Some(dir) if snapshot.is_relative() => dir.join(snapshot),
+            _ => snapshot.clone(),
+        })
+    }
+
+    /// Checks that `snapshot`, `id`, `upgrade` and `constructor` fit
+    /// together. `label` names the contract in messages.
+    fn validate_deployment(&self, label: &str) -> std::result::Result<(), String> {
+        match (&self.id, &self.snapshot) {
+            (Some(_), None) => {
+                return Err(format!(
+                    "{label} sets `id` but no `snapshot`; a deployed contract can only be called from a ledger snapshot (see docs/snapshots.md)"
+                ))
+            }
+            (Some(id), Some(_)) => {
+                if !(id.len() == 56 && id.starts_with('C')) {
+                    return Err(format!(
+                        "{label}: `id` must be a contract address (56 characters starting with C), got `{id}`"
+                    ));
+                }
+                if self.constructor.is_some() {
+                    return Err(format!(
+                        "{label} sets both `id` and `constructor`; a deployed contract was constructed already"
+                    ));
+                }
+            }
+            (None, _) if self.upgrade => {
+                return Err(format!(
+                    "{label} sets `upgrade` without `id`; upgrade replaces the code of a deployed contract"
+                ))
+            }
+            (None, _) => {}
+        }
+        Ok(())
+    }
 }
 
 impl GaugeConfig {
@@ -293,8 +349,8 @@ impl GaugeConfig {
         Ok(config)
     }
 
-    /// Expands `${VAR}` / `${VAR:-default}` in every contract's `wasm` and
-    /// constructor arguments, and every scenario and setup-step argument.
+    /// Expands `${VAR}` / `${VAR:-default}` in every contract's `wasm`,
+    /// `snapshot`, `id` and constructor arguments, and every scenario and setup-step argument.
     /// It runs on parsed values, never on the raw text, so a variable cannot
     /// inject TOML. `$${` writes a literal `${`.
     fn expand_env(
@@ -309,6 +365,15 @@ impl GaugeConfig {
             };
             let wasm = c.wasm.to_string_lossy().into_owned();
             c.wasm = PathBuf::from(expand(&wasm, env).map_err(|e| format!("{label}.wasm: {e}"))?);
+            if let Some(snapshot) = &c.snapshot {
+                let text = snapshot.to_string_lossy().into_owned();
+                c.snapshot = Some(PathBuf::from(
+                    expand(&text, env).map_err(|e| format!("{label}.snapshot: {e}"))?,
+                ));
+            }
+            if let Some(id) = &c.id {
+                c.id = Some(expand(id, env).map_err(|e| format!("{label}.id: {e}"))?);
+            }
             if let Some(v) = &mut c.constructor {
                 expand_value(v, env).map_err(|e| format!("{label}.constructor: {e}"))?;
             }
@@ -351,6 +416,14 @@ impl GaugeConfig {
             return Err(err("no [contract] entry".into()));
         }
         let names = self.validate_contract_names().map_err(err)?;
+        for (i, c) in self.contracts.iter().enumerate() {
+            let label = match (&c.name, self.contracts.len()) {
+                (Some(n), _) => format!("contract `{n}`"),
+                (None, 1) => "[contract]".to_string(),
+                (None, _) => format!("contract {}", i + 1),
+            };
+            c.validate_deployment(&label).map_err(err)?;
+        }
         if self.scenarios.is_empty() {
             return Err(err("no [[scenario]] entries".into()));
         }
@@ -886,6 +959,65 @@ fn = "transfer"
             &TWO_CONTRACTS.replace("fn = \"transfer\"", "fn = \"transfer\"\nfun = 1")
         )
         .is_empty());
+    }
+
+    fn deployment(contract: &str) -> std::result::Result<GaugeConfig, String> {
+        let text = format!(
+            "[contract]\nwasm = \"pool.wasm\"\n{contract}\n[[scenario]]\nname = \"a\"\nfn = \"get\"\n"
+        );
+        GaugeConfig::parse(&text, Path::new("gauge.toml")).map_err(|e| e.to_string())
+    }
+
+    const POOL: &str = "CCEBVDYM32YNYCVNRXQKDFFPISJJCV557CDZEIRBEE4NCV4KHPQ44HGF";
+
+    #[test]
+    fn deployed_contract_settings() {
+        let c = deployment(&format!(
+            "snapshot = \"snap/testnet.json\"\nid = \"{POOL}\"\nupgrade = true"
+        ))
+        .unwrap();
+        assert_eq!(c.contract().id.as_deref(), Some(POOL));
+        assert!(c.contract().upgrade);
+        assert_eq!(
+            c.contract().snapshot_path(Path::new("bench/gauge.toml")),
+            Some(PathBuf::from("bench/snap/testnet.json"))
+        );
+        assert_eq!(
+            deployment("")
+                .unwrap()
+                .contract()
+                .snapshot_path(Path::new("gauge.toml")),
+            None
+        );
+        // A snapshot alone is fine: the wasm is deployed into it fresh.
+        assert!(deployment("snapshot = \"s.json\"").is_ok());
+    }
+
+    #[test]
+    fn deployed_contract_settings_must_fit_together() {
+        let e = deployment(&format!("id = \"{POOL}\"")).unwrap_err();
+        assert!(e.contains("sets `id` but no `snapshot`"), "{e}");
+        let e = deployment("snapshot = \"s.json\"\nid = \"GABC\"").unwrap_err();
+        assert!(e.contains("must be a contract address"), "{e}");
+        let e = deployment(&format!(
+            "snapshot = \"s.json\"\nid = \"{POOL}\"\nconstructor = {{ admin = \"@admin\" }}"
+        ))
+        .unwrap_err();
+        assert!(e.contains("was constructed already"), "{e}");
+        let e = deployment("snapshot = \"s.json\"\nupgrade = true").unwrap_err();
+        assert!(e.contains("`upgrade` without `id`"), "{e}");
+    }
+
+    #[test]
+    fn snapshot_and_id_expand_environment_variables() {
+        let text = "[contract]\nwasm = \"pool.wasm\"\nsnapshot = \"${NET:-testnet}.json\"\nid = \"${POOL}\"\n[[scenario]]\nname = \"a\"\nfn = \"get\"\n";
+        let env = |name: &str| (name == "POOL").then(|| POOL.to_string());
+        let c = GaugeConfig::parse_with_env(text, Path::new("gauge.toml"), &env).unwrap();
+        assert_eq!(
+            c.contract().snapshot.as_deref(),
+            Some(Path::new("testnet.json"))
+        );
+        assert_eq!(c.contract().id.as_deref(), Some(POOL));
     }
 
     #[test]

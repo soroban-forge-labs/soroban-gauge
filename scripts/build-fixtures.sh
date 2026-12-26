@@ -26,6 +26,9 @@ fi
 
 for dir in examples/*/; do
   name=$(basename "$dir")
+  # Examples that measure a deployed contract (examples/blend-testnet) have
+  # no contract source; their wasm is a fetched fixture, not built here.
+  [ -f "$dir/Cargo.toml" ] || continue
   echo "building examples/$name"
   (cd "$dir" && stellar contract build --quiet >/dev/null)
   crate=$(sed -n 's/^name *= *"\(.*\)"/\1/p' "$dir/Cargo.toml" | head -1 | tr '-' '_')

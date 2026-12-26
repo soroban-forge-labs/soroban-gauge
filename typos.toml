@@ -3,3 +3,7 @@ soroban = "soroban"
 Soroban = "Soroban"
 strkey = "strkey"
 strkeys = "strkeys"
+
+[files]
+# Ledger snapshots are machine-written strkeys and base64, not prose.
+extend-exclude = ["examples/*/snapshot.json"]
