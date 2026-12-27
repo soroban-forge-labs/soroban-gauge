@@ -9,6 +9,10 @@ Entries are generated from Conventional Commit titles with
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-27
+
+First release.
+
 ### Added
 
 - GitHub Action (`action.yml`): measures the PR and its base commit, writes
