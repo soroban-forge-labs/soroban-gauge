@@ -57,10 +57,11 @@ jobs:
         include:
           - { name: linux-x86_64, targets: x86_64-unknown-linux-gnu, os: ubuntu-22.04 }
           - { name: linux-aarch64, targets: aarch64-unknown-linux-gnu, os: ubuntu-22.04-arm }
-          # Both macOS targets in one job: macOS runners are scarce, and a
-          # second macOS job can sit unscheduled until the run times out.
-          # The Apple silicon runner cross-compiles x86_64.
-          - { name: macos, targets: "aarch64-apple-darwin x86_64-apple-darwin", os: macos-latest }
+          # macOS is cross-compiled on Linux with cargo-zigbuild: hosted macOS
+          # runners were repeatedly never assigned ("not acquired by Runner
+          # ... capacity constraints"), which blocked the whole release. The
+          # dependency tree is pure Rust, so no Apple SDK is needed.
+          - { name: macos, targets: "aarch64-apple-darwin x86_64-apple-darwin", os: ubuntu-22.04, zig: true }
           - { name: windows-x86_64, targets: x86_64-pc-windows-msvc, os: windows-latest }
     defaults:
       run:
@@ -73,16 +74,26 @@ jobs:
       - uses: Swatinem/rust-cache@770a4141d216c808f6a0edd5ce7e70f2a7731e2f # v2
         with:
           key: release-${{ matrix.name }}
+      - name: Install zig and cargo-zigbuild
+        if: matrix.zig
+        run: |
+          python3 -m pip install --user ziglang==0.15.2
+          cargo install --locked cargo-zigbuild@0.25.1
       - name: Build and package
         env:
           TARGETS: ${{ matrix.targets }}
+          ZIG: ${{ matrix.zig }}
           VERSION: ${{ needs.version.outputs.version }}
         run: |
           set -euo pipefail
           mkdir -p dist
           for TARGET in $TARGETS; do
             rustup target add "$TARGET"
-            cargo build --release --locked --target "$TARGET"
+            if [ "$ZIG" = "true" ]; then
+              cargo zigbuild --release --locked --target "$TARGET"
+            else
+              cargo build --release --locked --target "$TARGET"
+            fi
             name="soroban-gauge-$VERSION-$TARGET"
             if [[ "$TARGET" == *windows* ]]; then
               cp "target/$TARGET/release/soroban-gauge.exe" dist/
